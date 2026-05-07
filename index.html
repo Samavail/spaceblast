@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Space Blast</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a1a; font-family: Arial, sans-serif; }
+
+  #sb {
+    background: #0a0a1a;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #stars { position: absolute; inset: 0; pointer-events: none; }
+
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    margin-bottom: 8px;
+    z-index: 2;
+    gap: 6px;
+  }
+
+  .hud-box {
+    background: rgba(255,255,255,0.08);
+    border: 0.5px solid rgba(255,255,255,0.15);
+    border-radius: 8px;
+    padding: 6px 10px;
+    text-align: center;
+    flex: 1;
+  }
+
+  .hud-label { font-size: 10px; color: #7a7a9a; text-transform: uppercase; letter-spacing: .05em; }
+  .hud-val { font-size: 18px; font-weight: bold; color: #fff; }
+
+  #energy-label { font-size: 11px; color: #7a7a9a; margin-bottom: 4px; align-self: flex-start; }
+  #energy-bar-wrap { width: 100%; height: 6px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+  #energy-bar { height: 100%; border-radius: 99px; background: #1D9E75; transition: width .15s; }
+
+  #canvas-wrap { position: relative; width: 100%; flex: 1; }
+  canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; touch-action: none; }
+
+  #msg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    gap: 14px;
+    background: rgba(10,10,26,0.92);
+    border-radius: 12px;
+  }
+
+  #msg h2 { font-size: 32px; font-weight: bold; color: #fff; letter-spacing: .04em; }
+  #msg .subtitle { font-size: 13px; color: #9090b0; text-align: center; line-height: 1.7; max-width: 280px; }
+  #msg .score-summary { font-size: 15px; color: #ccc; text-align: center; line-height: 2; }
+  #msg .score-summary span { color: #fff; font-weight: bold; font-size: 18px; }
+
+  #msg button {
+    background: #378ADD;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 18px;
+    font-weight: bold;
+    padding: 14px 44px;
+    cursor: pointer;
+    letter-spacing: .03em;
+    margin-top: 4px;
+  }
+  #msg button:active { transform: scale(.96); }
+
+  .rocket-icon { font-size: 48px; }
+
+  #ad-banner {
+    width: 100%;
+    height: 50px;
+    background: rgba(255,255,255,0.05);
+    border: 0.5px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 6px;
+    color: #555;
+    font-size: 12px;
+    letter-spacing: .05em;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+<div id="sb">
+  <div id="stars"></div>
+
+  <div id="hud">
+    <div class="hud-box"><div class="hud-label">Score</div><div class="hud-val" id="score-d">0</div></div>
+    <div class="hud-box"><div class="hud-label">Wave</div><div class="hud-val" id="wave-d">1</div></div>
+    <div class="hud-box"><div class="hud-label">Lives</div><div class="hud-val" id="lives-d">3</div></div>
+    <div class="hud-box"><div class="hud-label">Best</div><div class="hud-val" id="best-d">0</div></div>
+  </div>
+
+  <div id="energy-label">Base energy</div>
+  <div id="energy-bar-wrap"><div id="energy-bar" style="width:100%"></div></div>
+
+  <div id="canvas-wrap">
+    <canvas id="gc"></canvas>
+    <div id="msg">
+      <div class="rocket-icon">🚀</div>
+      <h2>Space Blast</h2>
+      <p class="subtitle">Tap aliens to destroy them before they reach your base! Survive waves to build your energy.</p>
+      <button id="start-btn">Play Now</button>
+    </div>
+  </div>
+
+  <!-- AdMob banner ad goes here — replace with real AdMob code -->
+  <div id="ad-banner">AD BANNER — AdMob goes here</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gc');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('canvas-wrap');
+
+function resize() {
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Generate stars
+const starEl = document.getElementById('stars');
+for (let i = 0; i < 80; i++) {
+  const s = document.createElement('div');
+  const sz = Math.random() * 2.5 + 0.5;
+  const twinkle = Math.random() > 0.7;
+  s.style.cssText = `position:absolute;width:${sz}px;height:${sz}px;border-radius:50%;background:rgba(255,255,255,${Math.random()*.7+.2});left:${Math.random()*100}%;top:${Math.random()*100}%;${twinkle ? 'animation:twinkle '+(1+Math.random()*2)+'s infinite alternate' : ''}`;
+  starEl.appendChild(s);
+}
+
+const style = document.createElement('style');
+style.textContent = '@keyframes twinkle{from{opacity:.2}to{opacity:1}}';
+document.head.appendChild(style);
+
+// Game state
+let score = 0, best = 0, lives = 3, wave = 1, energy = 100;
+let aliens = [], particles = [], lasers = [], running = false;
+let lastTime = 0, spawnTimer = 0;
+
+const ALIEN_TYPES = [
+  { emoji: '👾', color: '#7F77DD', hp: 1, speed: 0.6,  size: 32, pts: 10 },
+  { emoji: '👽', color: '#D85A30', hp: 2, speed: 0.45, size: 36, pts: 25 },
+  { emoji: '🛸', color: '#1D9E75', hp: 3, speed: 0.35, size: 40, pts: 50 },
+  { emoji: '☄️', color: '#E24B4A', hp: 1, speed: 1.3,  size: 26, pts: 15 },
+  { emoji: '🤖', color: '#EF9F27', hp: 4, speed: 0.3,  size: 42, pts: 80 },
+];
+
+function spawnAlien() {
+  const W = canvas.width;
+  const maxType = Math.min(wave, ALIEN_TYPES.length);
+  const weights = [40, 25, 15, 15, 5].slice(0, maxType);
+  const total = weights.reduce((a,b) => a+b, 0);
+  let r = Math.random() * total, idx = 0;
+  for (let i = 0; i < weights.length; i++) { r -= weights[i]; if (r <= 0) { idx = i; break; } }
+  const type = ALIEN_TYPES[idx];
+  aliens.push({
+    x: 20 + Math.random() * (W - 40),
+    y: -50,
+    ...type,
+    maxHp: type.hp,
+    wobble: Math.random() * Math.PI * 2,
+    wobbleSpeed: 0.025 + Math.random() * 0.025
+  });
+}
+
+function burst(x, y, color, n = 8) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 1.5 + Math.random() * 3.5;
+    particles.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, life: 1, color, size: 2 + Math.random() * 4 });
+  }
+}
+
+function fireLaser(x, y) {
+  lasers.push({ x, y, vy: -16, life: 1 });
+}
+
+function getSpawnInterval() { return Math.max(350, 1500 - wave * 130); }
+
+function update(dt) {
+  spawnTimer += dt;
+  if (spawnTimer > getSpawnInterval()) {
+    spawnTimer = 0;
+    spawnAlien();
+    if (wave > 2 && Math.random() < 0.4) spawnAlien();
+    if (wave > 5 && Math.random() < 0.3) spawnAlien();
+  }
+
+  // Laser vs alien
+  for (let i = lasers.length - 1; i >= 0; i--) {
+    const l = lasers[i];
+    l.y += l.vy;
+    l.life -= 0.05;
+    if (l.life <= 0 || l.y < 0) { lasers.splice(i, 1); continue; }
+    for (let j = aliens.length - 1; j >= 0; j--) {
+      const a = aliens[j];
+      if (Math.abs(l.x - a.x) < a.size / 2 && Math.abs(l.y - a.y) < a.size / 2) {
+        a.hp--;
+        burst(a.x, a.y, a.color, 5);
+        lasers.splice(i, 1);
+        if (a.hp <= 0) { score += a.pts; burst(a.x, a.y, a.color, 16); aliens.splice(j, 1); updateHUD(); }
+        break;
+      }
+    }
+  }
+
+  // Alien movement
+  const H = canvas.height;
+  for (let i = aliens.length - 1; i >= 0; i--) {
+    const a = aliens[i];
+    a.wobble += a.wobbleSpeed;
+    a.x += Math.sin(a.wobble) * 1.4;
+    a.y += a.speed * (1 + wave * 0.07);
+    if (a.y > H + 20) {
+      aliens.splice(i, 1);
+      energy = Math.max(0, energy - 15);
+      lives--;
+      updateHUD();
+      if (lives <= 0) { gameOver(); return; }
+    }
+  }
+
+  // Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.life -= 0.025;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // Wave clear
+  if (aliens.length === 0 && spawnTimer < 60 && score > 0) {
+    wave++;
+    energy = Math.min(100, energy + 20);
+    updateHUD();
+  }
+}
+
+function draw() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(10,10,26,0.88)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw lasers
+  lasers.forEach(l => {
+    ctx.save();
+    ctx.globalAlpha = l.life;
+    ctx.strokeStyle = '#378ADD';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(l.x, l.y);
+    ctx.lineTo(l.x, l.y + 22);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Draw aliens
+  aliens.forEach(a => {
+    ctx.save();
+    ctx.font = `${a.size}px serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = 0.92;
+    ctx.fillText(a.emoji, a.x, a.y);
+
+    // HP bar
+    if (a.maxHp > 1) {
+      ctx.globalAlpha = 1;
+      const bw = a.size + 4, bh = 4, bx = a.x - bw/2, by = a.y + a.size/2 + 5;
+      ctx.fillStyle = 'rgba(255,255,255,0.15)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = a.hp / a.maxHp > 0.5 ? '#1D9E75' : '#E24B4A';
+      ctx.fillRect(bx, by, bw * (a.hp / a.maxHp), bh);
+    }
+    ctx.restore();
+  });
+
+  // Draw particles
+  particles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // Base energy strip at bottom
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ctx.fillRect(0, H - 6, W, 6);
+  ctx.fillStyle = energy > 50 ? '#1D9E75' : energy > 25 ? '#EF9F27' : '#E24B4A';
+  ctx.fillRect(0, H - 6, W * (energy / 100), 6);
+}
+
+function loop(ts) {
+  if (!running) return;
+  const dt = Math.min(ts - lastTime, 50);
+  lastTime = ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function updateHUD() {
+  document.getElementById('score-d').textContent = score;
+  document.getElementById('wave-d').textContent = wave;
+  document.getElementById('lives-d').textContent = '❤️'.repeat(Math.max(0, lives));
+  document.getElementById('best-d').textContent = best;
+  document.getElementById('energy-bar').style.width = energy + '%';
+}
+
+function startGame() {
+  score = 0; lives = 3; wave = 1; energy = 100;
+  aliens = []; particles = []; lasers = []; spawnTimer = 0;
+  running = true;
+  lastTime = performance.now();
+  document.getElementById('msg').style.display = 'none';
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+function gameOver() {
+  running = false;
+  if (score > best) best = score;
+  updateHUD();
+  const m = document.getElementById('msg');
+  m.innerHTML = `
+    <div class="rocket-icon">💥</div>
+    <h2>Base Destroyed!</h2>
+    <div class="score-summary">
+      Score: <span>${score}</span><br>
+      Wave: <span>${wave}</span><br>
+      Best: <span>${best}</span>
+    </div>
+    <button onclick="startGame()">Play Again</button>
+  `;
+  m.style.display = 'flex';
+}
+
+function tapHandler(e) {
+  if (!running) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const points = e.changedTouches
+    ? Array.from(e.changedTouches).map(t => ({ x: (t.clientX - rect.left) * scaleX, y: (t.clientY - rect.top) * scaleY }))
+    : [{ x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY }];
+
+  points.forEach(({ x, y }) => {
+    fireLaser(x, y);
+    let hit = false;
+    for (let i = aliens.length - 1; i >= 0; i--) {
+      const a = aliens[i];
+      if (Math.abs(x - a.x) < a.size && Math.abs(y - a.y) < a.size) {
+        a.hp--;
+        burst(a.x, a.y, a.color, 10);
+        if (a.hp <= 0) { score += a.pts; burst(a.x, a.y, a.color, 20); aliens.splice(i, 1); updateHUD(); }
+        hit = true; break;
+      }
+    }
+    if (!hit) burst(x, y, '#378ADD', 4);
+  });
+}
+
+canvas.addEventListener('touchstart', tapHandler, { passive: false });
+canvas.addEventListener('mousedown', tapHandler);
+document.getElementById('start-btn').addEventListener('click', startGame);
+</script>
+</body>
+</html>
